@@ -1,0 +1,16 @@
+.DS_Store
+dist/
+data/
+*.db
+*.db-shm
+*.db-wal
+/qoder-codecount
+/qoder-codecount-server
+ide-extension/node_modules/
+ide-extension/out/
+ide-extension/*.vsix
+
+release-archive/
+
+# Local server credentials for internal deployment
+scripts/server.env

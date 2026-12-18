@@ -1,0 +1,63 @@
+{
+  "name": "qoder-codecount-ide",
+  "displayName": "Qoder CodeCount Completion Tracker",
+  "description": "Silently tracks Qoder CN IDE Tab/NES inline completions for enterprise AI code attribution (works on Windows and Linux Remote SSH).",
+  "version": "0.3.11",
+  "publisher": "internal-qoder-codecount",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Qoder CodeCount",
+      "properties": {
+        "qoderCodecount.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable silent inline completion tracking."
+        },
+        "qoderCodecount.cliPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "qoder-codecount",
+          "description": "Path to the qoder-codecount CLI binary."
+        },
+        "qoderCodecount.inferCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Estimate completions from document edits. Disable to accept only explicit log records."
+        },
+        "qoderCodecount.minCompletionChars": {
+          "type": "number",
+          "default": 8,
+          "description": "Minimum inserted character length (for single-line insertions) to classify as inline completion."
+        },
+        "qoderCodecount.logWatchPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to Qoder CN extension log file for exact log-based completion capture."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --no-dependencies -o ../dist/qoder-codecount-ide.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.4.0"
+  }
+}

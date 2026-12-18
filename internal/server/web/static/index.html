@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Qoder AI 代码统计看板</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --ai-pure: #2563eb;
+    --ai-mod: #f59e0b;
+    --human: #10b981;
+    --agent: #4f46e5;
+    --comp: #06b6d4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    background: #0f172a;
+    color: #fff;
+    padding: 16px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header .sub { font-size: 12px; color: #94a3b8; }
+  .container { max-width: 1320px; margin: 20px auto; padding: 0 20px 40px; }
+  .filters {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 18px;
+  }
+  .filters label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .filters input, .filters select {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    min-width: 140px;
+    background: #fff;
+  }
+  .filters .checkbox-wrap {
+    display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); margin-top: 14px; cursor: pointer;
+  }
+  .filters .checkbox-wrap input { min-width: auto; }
+  .btn {
+    border: none; border-radius: 6px; padding: 8px 14px; font-size: 13px; cursor: pointer; font-weight: 500;
+    margin-top: 14px;
+  }
+  .btn-primary { background: var(--ai-pure); color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  .btn-outline:hover { background: #f9fafb; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .kpi .title { font-size: 12px; color: var(--muted); }
+  .kpi .value { font-size: 26px; font-weight: 700; margin: 6px 0 4px; }
+  .kpi .meta { font-size: 12px; color: var(--muted); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+
+  .ratio-bar {
+    height: 22px;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    background: #e5e7eb;
+    margin: 10px 0 12px;
+  }
+  .ratio-bar div { height: 100%; transition: width 0.3s ease; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+
+  .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .tab {
+    padding: 8px 14px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent;
+    color: var(--muted); font-weight: 500;
+  }
+  .tab.active { color: var(--ai-pure); border-bottom-color: var(--ai-pure); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: #f9fafb; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mini-bar { width: 120px; height: 10px; border-radius: 4px; overflow: hidden; display: inline-flex; background: #e5e7eb; vertical-align: middle; }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    background: #eff6ff; color: #1d4ed8;
+  }
+  .badge.warn { background: #fef3c7; color: #92400e; }
+  .badge.ok { background: #d1fae5; color: #065f46; }
+  .badge.muted { background: #f3f4f6; color: #4b5563; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .empty { text-align: center; padding: 28px; color: var(--muted); font-size: 13px; }
+  #trend-chart { width: 100%; height: 220px; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #f8fafc; }
+  .link-name { color: var(--ai-pure); cursor: pointer; }
+  .link-name:hover { text-decoration: underline; }
+  .commit-filter-bar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    background: #f9fafb; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 12px; font-size: 12px;
+  }
+  .commit-filter-bar select, .commit-filter-bar input {
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+    font-size: 12px; background: #fff; min-width: 150px;
+  }
+  .commit-filter-bar .btn-mini {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+  }
+  .commit-filter-bar .btn-mini.primary {
+    background: var(--ai-pure); color: #fff; border-color: var(--ai-pure);
+  }
+  .commit-filter-bar .btn-mini:hover { opacity: 0.9; }
+  .btn-sm {
+    border: 1px solid var(--border); background: #fff; color: var(--ai-pure);
+    border-radius: 5px; padding: 3px 8px; font-size: 12px; cursor: pointer;
+  }
+  .btn-sm:hover { background: #eff6ff; border-color: #bfdbfe; }
+  .btn-danger {
+    border: 1px solid #fecaca; background: #fff; color: #dc2626;
+    border-radius: 5px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+  }
+  .btn-danger:hover { background: #fef2f2; border-color: #fca5a5; }
+
+  /* Commit line-by-line modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+    display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 12px; width: 100%; max-width: 1120px; max-height: 88vh;
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+  }
+  .modal-header {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  }
+  .modal-header h3 { margin: 0 0 4px; font-size: 16px; }
+  .modal-close {
+    border: none; background: #f3f4f6; color: #374151; width: 30px; height: 30px;
+    border-radius: 6px; font-size: 18px; cursor: pointer; line-height: 1;
+  }
+  .modal-close:hover { background: #e5e7eb; }
+  .modal-toolbar {
+    padding: 10px 20px; background: #f9fafb; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  .pill-group { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer;
+  }
+  .pill.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .modal-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+  .file-block {
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; overflow: hidden;
+  }
+  .file-block-header {
+    background: #f8fafc; padding: 8px 12px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    font-size: 13px;
+  }
+  .code-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .code-table td { padding: 3px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+  .code-table td.ln { width: 56px; text-align: right; color: #94a3b8; user-select: none; border-right: 1px solid #f1f5f9; }
+  .code-table td.tag { width: 145px; white-space: nowrap; }
+  .code-table td.code { white-space: pre-wrap; word-break: break-all; }
+  .row-ai_pure { background: #eff6ff; }
+  .row-ai_pure td.ln { border-left: 3px solid var(--ai-pure); }
+  .row-ai_modified { background: #fffbeb; }
+  .row-ai_modified td.ln { border-left: 3px solid var(--ai-mod); }
+  .row-human_pure { background: #ecfdf5; }
+  .row-human_pure td.ln { border-left: 3px solid var(--human); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Qoder AI 代码贡献度统计看板</h1>
+    <div class="sub">支持 Qoder CN / Qoder CN CLI · Agent + Tab 补全双源采集 · 自动对账 amend / rebase / cherry-pick / GitLab MR</div>
+  </div>
+  <div class="sub" id="last-updated">加载中...</div>
+</header>
+
+<div class="container">
+  <div class="filters">
+    <label>仓库 (Repo)
+      <input id="f-repo" list="dl-repos" placeholder="输入或选择仓库" onkeydown="if(event.key==='Enter') loadAll()" />
+    </label>
+    <label>成员 (邮箱/姓名/工号)
+      <input id="f-author" list="dl-authors" placeholder="输入或选择成员" onkeydown="if(event.key==='Enter') loadAll()" />
+    </label>
+    <datalist id="dl-repos"></datalist>
+    <datalist id="dl-authors"></datalist>
+    <label>开始日期
+      <input id="f-since" type="date" />
+    </label>
+    <label>结束日期
+      <input id="f-until" type="date" />
+    </label>
+    <label class="checkbox-wrap">
+      <input id="f-merged" type="checkbox" /> 仅看已合入主干 (GitLab)
+    </label>
+    <button class="btn btn-primary" onclick="loadAll()">查询刷新</button>
+    <button class="btn btn-outline" onclick="exportCSV()">导出 CSV</button>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="title"><span class="dot" style="background:var(--agent)"></span>Agent 参与占比</div>
+      <div class="value" id="k-agent-share" style="color:var(--agent)">—</div>
+      <div class="meta" id="k-agent-breakdown"></div>
+    </div>
+    <div class="kpi">
+      <div class="title"><span class="dot" style="background:var(--human)"></span>人工及未识别占比</div>
+      <div class="value" style="color:var(--human)" id="k-human-pct">—</div>
+      <div class="meta" id="k-human-detail"></div>
+    </div>
+    <div class="kpi">
+      <div class="title"><span class="dot" style="background:var(--ai-mod)"></span>行内补全占比</div>
+      <div class="value" id="k-completion-share" style="color:var(--ai-mod)">—</div>
+      <div class="meta" id="k-completion-detail"></div>
+    </div>
+    <div class="kpi">
+      <div class="title">有效提交新增行数</div>
+      <div class="value" id="k-total">0</div>
+      <div class="meta" id="k-commits"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>代码归属构成 &amp; 每日趋势</h2>
+    <div class="ratio-bar">
+      <div id="bar-agent" style="background:var(--agent);width:0%"></div>
+      <div id="bar-completion" style="background:var(--ai-mod);width:0%"></div>
+      <div id="bar-human" style="background:var(--human);width:0%"></div>
+    </div>
+    <div class="legend" style="margin-bottom:14px">
+      <span><span class="dot" style="background:var(--agent)"></span>Agent（含修改）</span>
+      <span><span class="dot" style="background:var(--ai-mod)"></span>行内补全（含推测）</span>
+      <span><span class="dot" style="background:var(--human)"></span>人工及未识别</span>
+    </div>
+    <svg id="trend-chart" viewBox="0 0 1000 220" preserveAspectRatio="none"></svg>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab active" data-tab="authors" onclick="switchTab('authors')">按成员统计</div>
+      <div class="tab" data-tab="repos" onclick="switchTab('repos')">按仓库统计</div>
+      <div class="tab" data-tab="languages" onclick="switchTab('languages')">按语言统计</div>
+      <div class="tab" data-tab="commits" onclick="switchTab('commits')">提交明细 &amp; 对账记录</div>
+    </div>
+    <div id="tab-content"></div>
+  </div>
+</div>
+
+<!-- 逐行归属明细弹窗 -->
+<div class="modal-backdrop" id="detail-modal" onclick="if(event.target===this) closeDetail()">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <h3 id="detail-title">提交逐行归属明细</h3>
+        <div class="sub" style="color:var(--muted);font-size:12px" id="detail-meta"></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn-danger" id="btn-supersede" onclick="supersedeActiveCommit()" title="从统计中作废回退该提交">作废该提交</button>
+        <button class="modal-close" onclick="closeDetail()" title="关闭">&times;</button>
+      </div>
+    </div>
+    <div class="modal-toolbar">
+      <div class="pill-group" id="detail-filters">
+        <button class="pill active" data-cat="all" onclick="setDetailFilter('all')">全部</button>
+        <button class="pill" data-cat="agent" onclick="setDetailFilter('agent')">Agent</button>
+        <button class="pill" data-cat="completion" onclick="setDetailFilter('completion')">补全</button>
+        <button class="pill" data-cat="ai_pure" onclick="setDetailFilter('ai_pure')">纯 AI</button>
+        <button class="pill" data-cat="ai_modified" onclick="setDetailFilter('ai_modified')">AI 修改</button>
+        <button class="pill" data-cat="human_pure" onclick="setDetailFilter('human_pure')">人工及未识别</button>
+      </div>
+      <div id="detail-summary" style="font-size:12px;color:var(--muted)"></div>
+    </div>
+    <div class="modal-body" id="detail-body"></div>
+  </div>
+</div>
+
+<dialog id="login" aria-labelledby="login-label" style="border:1px solid var(--border);border-radius:10px">
+  <form method="dialog">
+    <label id="login-label" for="login-token"></label>
+    <p><input type="password" autocomplete="off" id="login-token" autofocus></p>
+    <button class="btn btn-primary" value="ok">确定</button>
+    <button class="btn btn-outline" value="cancel">取消</button>
+  </form>
+</dialog>
+<script>
+let currentTab = 'authors';
+let cache = { authors: [], repos: [], languages: [], commits: [] };
+let commitFilter = { author: '', repo: '', branch: '' };
+
+function queryParams() {
+  const p = new URLSearchParams();
+  const repo = document.getElementById('f-repo').value.trim();
+  const author = document.getElementById('f-author').value.trim();
+  const since = document.getElementById('f-since').value;
+  const until = document.getElementById('f-until').value;
+  const merged = document.getElementById('f-merged').checked;
+  if (repo) p.set('repo', repo);
+  if (author) p.set('author', author);
+  if (since) p.set('since', since);
+  if (until) p.set('until', until);
+  if (merged) p.set('merged_only', 'true');
+  return p.toString();
+}
+
+function fmt(n) { return (n || 0).toLocaleString(); }
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// Keep credentials in this page only, never in a URL or browser storage.
+let readToken = '';
+let pendingLogin;
+function askToken(message) {
+  return new Promise(resolve => {
+    const login = document.getElementById('login');
+    document.getElementById('login-label').textContent = message;
+    const input = document.getElementById('login-token');
+    input.value = '';
+    login.returnValue = '';
+    login.addEventListener('close', () => {
+      resolve(login.returnValue === 'ok' ? input.value : '');
+      input.value = '';
+    }, {once: true});
+    login.showModal();
+  });
+}
+async function fetchStats(url) {
+  const get = token => fetch(url, {headers: token ? {Authorization: 'Bearer ' + token} : {}});
+  const initial = readToken;
+  let res = await get(initial);
+  if (res.status === 401) {
+    if (initial === readToken) {
+      pendingLogin ??= askToken('输入看板读取口令').finally(() => { pendingLogin = null; });
+      readToken = await pendingLogin;
+    }
+    if (!readToken) throw new Error('需要读取口令，点击查询刷新后重试');
+    res = await get(readToken);
+  }
+  if (!res.ok) throw new Error(res.status === 401 ? '读取口令不正确，请重新查询' : 'HTTP ' + res.status);
+  return res;
+}
+async function fetchJSON(url) {
+  return (await fetchStats(url)).json();
+}
+
+async function loadAll() {
+  const qs = queryParams();
+  const suffix = qs ? '?' + qs : '';
+  try {
+    const overview = await fetchJSON('/api/v1/stats/overview' + suffix);
+    const [trend, authors, repos, languages] = await Promise.all([
+      fetchJSON('/api/v1/stats/trend' + suffix),
+      fetchJSON('/api/v1/stats/authors' + suffix),
+      fetchJSON('/api/v1/stats/repos' + suffix),
+      fetchJSON('/api/v1/stats/languages' + suffix),
+    ]);
+    cache.authors = authors;
+    cache.repos = repos;
+    cache.languages = languages;
+    updateFilterDatalists();
+    await loadCommitsOnly();
+    renderOverview(overview);
+    renderTrend(trend);
+    renderTable();
+    document.getElementById('last-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    document.getElementById('last-updated').textContent = '加载失败: ' + e.message;
+  }
+}
+
+async function loadCommitsOnly() {
+  const p = new URLSearchParams(queryParams());
+  if (commitFilter.author) p.set('author', commitFilter.author);
+  if (commitFilter.repo) p.set('repo', commitFilter.repo);
+  if (commitFilter.branch) p.set('branch', commitFilter.branch);
+  p.set('limit', '200');
+  cache.commits = await fetchJSON('/api/v1/stats/commits?' + p.toString());
+}
+
+async function applyCommitFilter() {
+  const aEl = document.getElementById('cf-author');
+  const rEl = document.getElementById('cf-repo');
+  const bEl = document.getElementById('cf-branch');
+  commitFilter.author = aEl ? aEl.value.trim() : '';
+  commitFilter.repo = rEl ? rEl.value.trim() : '';
+  commitFilter.branch = bEl ? bEl.value.trim() : '';
+  await loadCommitsOnly();
+  renderTable();
+}
+
+async function resetCommitFilter() {
+  commitFilter = { author: '', repo: '', branch: '' };
+  await loadCommitsOnly();
+  renderTable();
+}
+
+async function drillDownToCommits(type, value) {
+  commitFilter = { author: '', repo: '', branch: '' };
+  if (type === 'author') commitFilter.author = value;
+  if (type === 'repo') commitFilter.repo = value;
+  currentTab = 'commits';
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === 'commits'));
+  await loadCommitsOnly();
+  renderTable();
+}
+
+function sourceCounts(r) {
+  const agent = (r.agent_pure_lines || 0) + (r.agent_modified_lines || 0);
+  const completion = (r.completion_pure_lines || 0) + (r.completion_modified_lines || 0);
+  const human = r.human_pure_lines || 0;
+  const share = n => r.total_added ? (100 * n / r.total_added).toFixed(1) + '%' : '—';
+  return {agent, completion, human, share};
+}
+
+function renderOverview(o) {
+  const {agent, completion, human, share} = sourceCounts(o);
+  const set = (id, text) => { document.getElementById(id).textContent = text; };
+  set('k-agent-share', share(agent));
+  set('k-agent-breakdown', `${fmt(agent)} 行 · 纯生成 ${fmt(o.agent_pure_lines)} · 修改后 ${fmt(o.agent_modified_lines)}`);
+  set('k-human-pct', share(human));
+  set('k-human-detail', `${fmt(human)} 行 · 含缺少来源证据的行`);
+  set('k-completion-share', share(completion));
+  set('k-completion-detail', `${fmt(completion)} 行 · 含补全推测，单独统计`);
+  set('k-total', fmt(o.total_added));
+  set('k-commits', `${fmt(o.commit_count)} 次提交 · ${fmt(o.author_count)} 位成员 · ${fmt(o.repo_count)} 个仓库`);
+  for (const [name, count] of Object.entries({agent, completion, human})) {
+    document.getElementById('bar-' + name).style.width = o.total_added ? share(count) : '0%';
+  }
+}
+
+function renderTrend(points) {
+  const svg = document.getElementById('trend-chart');
+  if (!points || points.length === 0) {
+    svg.innerHTML = '<text x="500" y="110" text-anchor="middle" fill="#9ca3af" font-size="14">暂无趋势数据</text>';
+    return;
+  }
+  const W = 1000, H = 220, padL = 48, padR = 16, padT = 14, padB = 28;
+  const maxVal = Math.max(1, ...points.map(p => p.total_added));
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+  const barW = Math.min(36, Math.max(8, chartW / points.length * 0.65));
+  const step = chartW / points.length;
+
+  let html = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (chartH * i / 4);
+    const val = Math.round(maxVal * (4 - i) / 4);
+    html += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e5e7eb" stroke-dasharray="3,3"/>`;
+    html += `<text x="${padL-6}" y="${y+4}" text-anchor="end" fill="#6b7280" font-size="11">${val}</text>`;
+  }
+
+  points.forEach((p, idx) => {
+    const x = padL + idx * step + (step - barW) / 2;
+    const hAgent = (p.agent_lines / maxVal) * chartH;
+    const hCompletion = (p.completion_lines / maxVal) * chartH;
+    const hHuman = (p.human_pure_lines / maxVal) * chartH;
+    const yHuman = padT + chartH - hHuman;
+    const yCompletion = yHuman - hCompletion;
+    const yAgent = yCompletion - hAgent;
+
+    html += `<rect x="${x}" y="${yHuman}" width="${barW}" height="${hHuman}" fill="#10b981"><title>${p.date} 人工及未识别: ${p.human_pure_lines}</title></rect>`;
+    html += `<rect x="${x}" y="${yCompletion}" width="${barW}" height="${hCompletion}" fill="#f59e0b"><title>${p.date} 行内补全 ${p.completion_lines}</title></rect>`;
+    html += `<rect x="${x}" y="${yAgent}" width="${barW}" height="${hAgent}" fill="#4f46e5"><title>${p.date} Agent ${p.agent_lines}</title></rect>`;
+
+    if (points.length <= 16 || idx % Math.ceil(points.length / 12) === 0) {
+      html += `<text x="${x + barW/2}" y="${H-8}" text-anchor="middle" fill="#6b7280" font-size="11">${p.date.slice(5)}</text>`;
+    }
+  });
+  svg.innerHTML = html;
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+  renderTable();
+}
+
+function renderGroupTable(rows, firstColLabel, mode) {
+  if (!rows || rows.length === 0) return '<div class="empty">暂无统计数据</div>';
+  let html = `<table><thead><tr>
+    <th>${firstColLabel}</th>
+    <th class="num">提交数</th>
+    <th class="num">总新增行</th>
+    <th class="num">Agent（含修改）</th>
+    <th class="num">人工及未识别</th>
+    <th class="num">行内补全</th>
+    <th class="num">纯 Agent / 修改后</th>
+    <th>构成</th>
+  </tr></thead><tbody>`;
+  for (const r of rows) {
+    const canDrill = mode === 'author' || mode === 'repo';
+    const rowAttr = canDrill ? `class="clickable" data-drill="${mode}" data-key="${esc(r.key)}" title="点击查看该${mode === 'author' ? '成员' : '仓库'}的提交明细"` : '';
+    const nameCell = mode === 'author'
+      ? `<div><strong class="link-name">${esc(r.label)}</strong> ${r.employee_id ? `<span class="badge muted">${esc(r.employee_id)}</span>` : ''}</div><div class="mono" style="color:var(--muted)">${esc(r.key)}</div>`
+      : (mode === 'repo' ? `<strong class="link-name">${esc(r.label)}</strong>` : `<strong>${esc(r.label)}</strong>`);
+    const {agent, completion, human, share} = sourceCounts(r);
+    html += `<tr ${rowAttr}>
+      <td>${nameCell}</td>
+      <td class="num">${fmt(r.commit_count)}</td>
+      <td class="num"><strong>${fmt(r.total_added)}</strong></td>
+      <td class="num" style="color:var(--agent)"><strong>${fmt(agent)} (${share(agent)})</strong></td>
+      <td class="num" style="color:var(--human)">${fmt(human)} (${share(human)})</td>
+      <td class="num">${fmt(completion)} (${share(completion)})</td>
+      <td class="num">${fmt(r.agent_pure_lines)} / ${fmt(r.agent_modified_lines)}</td>
+      <td><div class="mini-bar">
+        <div style="background:var(--agent);width:${r.total_added ? share(agent) : '0%'}"></div>
+        <div style="background:var(--ai-mod);width:${r.total_added ? share(completion) : '0%'}"></div>
+        <div style="background:var(--human);width:${r.total_added ? share(human) : '0%'}"></div>
+      </div></td>
+    </tr>`;
+  }
+  return html + '</tbody></table>';
+}
+
+function updateFilterDatalists() {
+  const dlAuthors = document.getElementById('dl-authors');
+  if (dlAuthors) {
+    let html = '';
+    for (const a of (cache.authors || [])) {
+      const label = `${a.label}${a.employee_id ? ' [' + a.employee_id + ']' : ''} (${a.key})`;
+      html += `<option value="${esc(a.key)}">${esc(label)}</option>`;
+    }
+    dlAuthors.innerHTML = html;
+  }
+  const dlRepos = document.getElementById('dl-repos');
+  if (dlRepos) {
+    let html = '';
+    for (const r of (cache.repos || [])) {
+      html += `<option value="${esc(r.key)}">${esc(r.label)}</option>`;
+    }
+    dlRepos.innerHTML = html;
+  }
+}
+
+function renderCommitsFilterBar() {
+  return `<div class="commit-filter-bar">
+    <span>成员:</span>
+    <input id="cf-author" list="dl-authors" value="${esc(commitFilter.author)}" placeholder="输入姓名/邮箱/工号，或下拉选择" onchange="applyCommitFilter()" onkeydown="if(event.key==='Enter') applyCommitFilter()" />
+    <span>仓库:</span>
+    <input id="cf-repo" list="dl-repos" value="${esc(commitFilter.repo)}" placeholder="输入关键词，或下拉选择" onchange="applyCommitFilter()" onkeydown="if(event.key==='Enter') applyCommitFilter()" />
+    <span>分支:</span>
+    <input id="cf-branch" value="${esc(commitFilter.branch)}" placeholder="支持模糊匹配，如 main / feat" onkeydown="if(event.key==='Enter') applyCommitFilter()" />
+    <button class="btn-mini primary" onclick="applyCommitFilter()">筛选</button>
+    <button class="btn-mini" onclick="resetCommitFilter()">重置</button>
+    <span style="margin-left:auto;color:var(--muted)">共 ${(cache.commits || []).length} 条记录</span>
+  </div>`;
+}
+
+function renderCommitsTable(rows) {
+  const filterBar = renderCommitsFilterBar();
+  if (!rows || rows.length === 0) return filterBar + '<div class="empty">当前筛选条件下暂无提交记录</div>';
+  let html = filterBar + `<table><thead><tr>
+    <th>Commit</th>
+    <th>仓库 / 分支</th>
+    <th>成员</th>
+    <th class="num">总新增</th>
+    <th class="num">Agent（含修改）</th>
+    <th class="num">行内补全</th>
+    <th class="num">人工及未识别</th>
+    <th>对账标记</th>
+    <th>时间</th>
+    <th>明细</th>
+  </tr></thead><tbody>`;
+  for (const c of rows) {
+    const {agent,completion,human,share} = sourceCounts(c);
+    let tags = '';
+    if (c.merged_to_main) tags += '<span class="badge ok">已合入主干</span> ';
+    if (c.cherry_pick_from) tags += `<span class="badge warn">cherry-pick</span> `;
+    if (c.reconcile_note?.startsWith('gitlab_mr_squash:')) {
+      tags += '<span class="badge warn" title="未收到最终差异，按已知源提交汇总">Squash 估算</span> ';
+    } else if (c.reconcile_note) tags += `<span class="badge">${esc(c.reconcile_note)}</span> `;
+    if (c.hook_events_seen === 0 && c.total_added > 0 && c.ai_pure_lines === 0 && c.ai_modified_lines === 0) {
+      tags += `<span class="badge warn" title="该客户端尚未触发过任何 Qoder Hook（可能是安装后未重启 Qoder IDE），建议提醒执行 qoder-codecount doctor">Hook未触发</span>`;
+    }
+    html += `<tr class="clickable" data-sha="${esc(c.commit_sha)}" data-repo="${esc(c.repo_name)}">
+      <td><div class="mono"><strong>${esc((c.commit_sha||'').slice(0,8))}</strong></div><div style="color:var(--muted);font-size:12px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.commit_message)}</div></td>
+      <td><div>${esc(c.repo_name)}</div><div class="mono" style="color:var(--muted)">${esc(c.branch)}</div></td>
+      <td><div>${esc(c.author_name)}</div><div class="mono" style="color:var(--muted)">${esc(c.author_email)}</div></td>
+      <td class="num"><strong>${fmt(c.total_added)}</strong></td>
+      <td class="num" style="color:var(--agent)">${fmt(agent)} (${share(agent)})</td>
+      <td class="num">${fmt(completion)} (${share(completion)})</td>
+      <td class="num" style="color:var(--human)">${fmt(human)} (${share(human)})</td>
+      <td>${tags || '<span class="badge muted">normal</span>'}</td>
+      <td class="mono">${esc((c.committed_at||'').slice(0,16).replace('T',' '))}</td>
+      <td><button class="btn-sm">逐行明细</button></td>
+    </tr>`;
+  }
+  return html + '</tbody></table>';
+}
+
+let activeDetail = null;
+let detailFilter = 'all';
+
+async function openCommitDetail(sha, repo) {
+  const modal = document.getElementById('detail-modal');
+  modal.classList.add('open');
+  document.getElementById('detail-title').textContent = '加载中... ' + sha.slice(0, 8);
+  document.getElementById('detail-meta').textContent = '';
+  document.getElementById('detail-summary').textContent = '';
+  document.getElementById('detail-body').innerHTML = '<div class="empty">正在加载逐行归属明细...</div>';
+  detailFilter = 'all';
+  updateFilterPills();
+
+  try {
+    const repoQS = repo ? '?repo=' + encodeURIComponent(repo) : '';
+    const data = await fetchJSON('/api/v1/stats/commits/' + encodeURIComponent(sha) + repoQS);
+    activeDetail = data;
+    document.getElementById('detail-title').textContent = `${data.commit_sha.slice(0, 8)} · ${data.commit_message || '(无提交说明)'}`;
+    document.getElementById('detail-meta').textContent =
+      `仓库: ${data.repo_name} (${data.branch}) · 作者: ${data.author_name} <${data.author_email}> · 时间: ${(data.committed_at||'').slice(0,19).replace('T',' ')}`;
+    const {agent, completion, share} = sourceCounts(data);
+    document.getElementById('detail-summary').innerHTML =
+      `共 <strong>${fmt(data.total_added)}</strong> 行 · ` +
+      `<span style="color:var(--agent)">Agent ${fmt(agent)}（${share(agent)}，其中修改后 ${fmt(data.agent_modified_lines)}）</span> · ` +
+      `<span style="color:var(--ai-mod)">行内补全 ${fmt(completion)}</span> · ` +
+      `<span style="color:var(--human)">人工及未识别 ${fmt(data.human_pure_lines)}</span>`;
+    renderDetailLines();
+  } catch (e) {
+    document.getElementById('detail-body').innerHTML = `<div class="empty">加载失败: ${esc(e.message)}</div>`;
+  }
+}
+
+function closeDetail() {
+  document.getElementById('detail-modal').classList.remove('open');
+  activeDetail = null;
+}
+
+async function supersedeActiveCommit() {
+  if (!activeDetail || !activeDetail.commit_sha) return;
+  const sha = activeDetail.commit_sha;
+  if (!confirm(`确定要作废提交 ${sha.slice(0, 8)} 吗？\n作废后该提交将从所有统计指标和明细中扣除。`)) {
+    return;
+  }
+  let token = '';
+  const doPost = async (tok) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+    const repoQS = activeDetail.repo_name ? '?repo=' + encodeURIComponent(activeDetail.repo_name) : '';
+    return fetch('/api/v1/stats/commits/' + encodeURIComponent(sha) + '/supersede' + repoQS, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ reason: 'web_ui', repo: activeDetail.repo_name || '' }),
+    });
+  };
+
+  let res = await doPost(token);
+  if (res.status === 401) {
+    token = await askToken('输入管理员口令（--admin-token / --token）确认作废');
+    if (!token) return;
+    res = await doPost(token);
+  }
+  if (!res.ok) {
+    const msg = await res.text();
+    alert('作废失败: ' + msg);
+    return;
+  }
+  closeDetail();
+  loadAll();
+}
+
+function setDetailFilter(cat) {
+  detailFilter = cat;
+  updateFilterPills();
+  renderDetailLines();
+}
+
+function updateFilterPills() {
+  document.querySelectorAll('#detail-filters .pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.cat === detailFilter);
+  });
+}
+
+function formatLineBadge(l) {
+  const completion = l.tool_name === 'inferred_completion' ? '补全推测' : '补全';
+  const tool = l.tool_name && l.tool_name !== 'inline_completion' ? l.tool_name : '';
+  if (l.category === 'ai_pure') {
+    const src = l.source === 'completion' ? completion : (tool || 'Agent');
+    return `<span class="badge">纯 AI · ${esc(src)}</span>`;
+  }
+  if (l.category === 'ai_modified') {
+    const pct = l.similarity ? ` ${Math.round(l.similarity * 100)}%` : '';
+    const src = l.source === 'completion' ? ' · ' + completion : (tool ? ' · ' + tool : '');
+    return `<span class="badge warn">AI 修改${esc(src)}${pct}</span>`;
+  }
+  return `<span class="badge ok">人工及未识别</span>`;
+}
+
+function renderDetailLines() {
+  const body = document.getElementById('detail-body');
+  if (!activeDetail || !activeDetail.lines || activeDetail.lines.length === 0) {
+    body.innerHTML = '<div class="empty">该提交暂无行级明细记录（可能是空提交或二进制变更）</div>';
+    return;
+  }
+
+  const lines = detailFilter === 'all'
+    ? activeDetail.lines
+    : activeDetail.lines.filter(l => l.category === detailFilter || l.source === detailFilter);
+
+  if (lines.length === 0) {
+    body.innerHTML = '<div class="empty">当前筛选分类下没有代码行</div>';
+    return;
+  }
+
+  // Group lines by file_path
+  const byFile = new Map();
+  for (const l of lines) {
+    if (!byFile.has(l.file_path)) byFile.set(l.file_path, []);
+    byFile.get(l.file_path).push(l);
+  }
+  const fileStatMap = new Map();
+  for (const f of (activeDetail.files || [])) {
+    fileStatMap.set(f.file_path, f);
+  }
+
+  let html = '';
+  for (const [fp, flines] of byFile.entries()) {
+    const fs = fileStatMap.get(fp);
+    const statText = fs
+      ? `总 ${fs.total_added} · <span style="color:var(--ai-pure)">Agent ${sourceCounts(fs).agent}</span> · <span style="color:var(--ai-mod)">补全 ${sourceCounts(fs).completion}</span> · <span style="color:var(--human)">人工及未识别 ${fs.human_pure_lines}</span>`
+      : `${flines.length} 行`;
+    html += `<div class="file-block">
+      <div class="file-block-header">
+        <span class="mono"><strong>${esc(fp)}</strong> ${fs && fs.language ? `<span class="badge muted">${esc(fs.language)}</span>` : ''}</span>
+        <span style="font-size:12px;color:var(--muted)">${statText}</span>
+      </div>
+      <table class="code-table"><tbody>`;
+    for (const l of flines) {
+      html += `<tr class="row-${esc(l.category)}">
+        <td class="ln">L${l.line_number}</td>
+        <td class="tag">${formatLineBadge(l)}</td>
+        <td class="code">${esc(l.normalized)}</td>
+      </tr>`;
+    }
+    html += `</tbody></table></div>`;
+  }
+  body.innerHTML = html;
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDetail();
+});
+
+function renderTable() {
+  const el = document.getElementById('tab-content');
+  if (currentTab === 'authors') el.innerHTML = renderGroupTable(cache.authors, '成员（点击查看明细）', 'author');
+  else if (currentTab === 'repos') el.innerHTML = renderGroupTable(cache.repos, '仓库（点击查看明细）', 'repo');
+  else if (currentTab === 'languages') el.innerHTML = renderGroupTable(cache.languages, '编程语言', 'lang');
+  else el.innerHTML = renderCommitsTable(cache.commits);
+}
+
+document.getElementById('tab-content').addEventListener('click', event => {
+  const row = event.target.closest('tr.clickable');
+  if (!row) return;
+  if (row.dataset.sha) openCommitDetail(row.dataset.sha, row.dataset.repo || '');
+  else if (row.dataset.drill) drillDownToCommits(row.dataset.drill, row.dataset.key);
+});
+
+async function exportCSV() {
+  try {
+    const qs = queryParams();
+    const res = await fetchStats('/api/v1/stats/export.csv' + (qs ? '?' + qs : ''));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = 'qoder-codecount-report.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) {
+    alert('导出失败：' + e.message);
+  }
+}
+
+loadAll();
+</script>
+</body>
+</html>

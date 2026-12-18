@@ -1,0 +1,13 @@
+[Unit]
+Description=Qoder CodeCount Enterprise AI Code Attribution Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/qoder-codecount
+ExecStart=/bin/bash /opt/qoder-codecount/start-server.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
