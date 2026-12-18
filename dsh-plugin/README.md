@@ -1,6 +1,13 @@
-# qoder-codecount-dsh — DeepSeek Harness (`dsh`) 原生归属统计插件
+# DeepSeek Harness (`dsh`) 代码归属统计插件（`dsh-fos-codecount`）
 
-面向企业内网 DeepSeek Harness（`dsh` / Cordis 架构）的独立原生插件。与 `qoder-codecount` 客户端配合，将 `dsh` Agent 修改的文件与 Shell 工具变更实时写入本地 SQLite 快照池，在 `git commit` 时自动完成 AI 代码归属统计，**对现有 Qoder IDE/CLI 功能零侵入**。
+面向企业内网 **DeepSeek Harness（`dsh` / Cordis 架构）** 的独立原生插件。与 `qoder-codecount` 客户端配合，将 `dsh` Agent 的文件编辑与 Shell 变更实时写入本地 SQLite 快照池，在 `git commit` 时自动完成 AI 代码归属统计，**对现有 Qoder IDE/CLI 与服务端功能零侵入**。
+
+## 文档导航
+
+- **[INSTALL.md](./INSTALL.md)**：完整安装指南（单机测试、多用户 Linux 共用部署、已有 Qoder 增量接入、内网 `dsh-factory` 集成、常见排错与回滚）
+- **[Rocky9.8内网DSH测试与部署说明.md](./Rocky9.8内网DSH测试与部署说明.md)**：Rocky Linux 9.8 离线包解压、校验、端到端实测与服务端联调手册
+
+---
 
 ## 工作原理
 
@@ -8,57 +15,72 @@
 
 | DSH 原生事件 | 映射到 `qoder-codecount` | 说明 |
 |---|---|---|
-| `agent/pre-step` | `hook prompt-submit` | 每轮首次步进前采集工作区基线 |
-| `tools/pre-execute` | `hook pre-tool` | 写文件/Shell 工具执行前拍照；**只读工具在进程内直接跳过，不拉起子进程** |
+| `agent/pre-step` | `hook prompt-submit` | 每轮首次步进前采集工作区基线（兼容 `agent.session.header.{id,cwd}`） |
+| `tools/pre-execute` | `hook pre-tool` | 写文件 / Shell 工具执行前拍照；**只读工具在进程内直接跳过，不拉起子进程** |
 | `tools/post-execute` | `hook post-tool` | 工具执行完成后计算新增行并记入快照池，工具名默认带 `dsh:` 前缀 |
 | `agent/turn-stopping` | `hook stop` | 轮次结束时清理基线并补采显式输出清单 |
 
-## 零构建与离线运行
+> **关键设计特点**：
+> - **零外部依赖、免构建**：纯 Node.js CommonJS（附 `index.d.ts` 类型声明），拷贝到离线内网即可运行（Node >= 18）。
+> - **兼容 Node ESM 插件加载**：`qoder-codecount dsh install` 会自动解析 `package.json` 的 `main` 字段，将具体入口文件（如 `.../dsh-plugin/index.js`）写入 `cordis.patch.yml`，避免 `ERR_UNSUPPORTED_DIR_IMPORT`。
+> - **安全处理默认 `[]` 补丁文件**：自动去除默认 `cordis.patch.yml` 中独立的空数组 `[]` 并保留注释；卸载后若无其他配置则自动恢复为合法的 `[]`。
 
-插件采用零外部依赖的纯 Node.js（CommonJS + `index.d.ts` 类型声明），**无需 `npm install` 或编译步骤**，拷贝 `dsh-plugin/` 目录到内网即可直接被 `dsh` 加载（要求 Node >= 18）。
+---
 
-运行插件单元测试：
-
-```bash
-node --test tests/dsh_plugin.cjs
-# 或在根目录执行
-make test-dsh
-```
-
-## 接入方式
-
-### 方式一：使用 `qoder-codecount dsh` 独立命令（推荐）
+## 快速开始
 
 ```bash
-# 仅安装/配置 DSH（不影响已有 Qoder 或 Git Hooks 配置）
-qoder-codecount dsh install --plugin /path/to/Qoder_codecount/dsh-plugin
+# 1. 注册插件到 ~/.dsh/profiles/*/cordis.patch.yml（自动解析 index.js 入口）
+qoder-codecount dsh install --plugin /opt/qoder-codecount/dsh-plugin
 
-# 如需指定某个 profile（默认自动扫描 ~/.dsh/profiles/*）
-qoder-codecount dsh install --plugin /path/to/Qoder_codecount/dsh-plugin --profile headless
-
-# 查看 DSH 适配状态
+# 2. 检查状态与健康诊断
 qoder-codecount dsh status
+qoder-codecount doctor
 
-# 无损卸载（仅删除受管理区块，保留用户其他 cordis.patch.yml 配置）
+# 3. 卸载（仅移除受管理区块，保留用户原有配置；空文件自动恢复 []）
 qoder-codecount dsh uninstall
 ```
 
-### 方式二：手动编辑 `cordis.patch.yml`
+更完整的安装场景与多用户部署方式，请直接查阅 **[INSTALL.md](./INSTALL.md)**。
 
-在 `~/.dsh/profiles/<profile>/cordis.patch.yml`（或 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`）中追加：
+---
+
+## 插件配置项（`cordis.patch.yml`）
+
+受管理区块统一使用 `id: dsh-fos-codecount` 与 Cordis `- insert:` 语法：
 
 ```yaml
+# BEGIN dsh-fos-codecount (managed)
 - insert:
-    - id: qoder-codecount-dsh
-      name: "/abs/path/to/dsh-plugin"
+    - id: dsh-fos-codecount
+      name: "/opt/qoder-codecount/dsh-plugin/index.js"
       config:
-        cliPath: "/abs/path/to/qoder-codecount"
+        cliPath: "/usr/local/bin/qoder-codecount"
         toolPrefix: "dsh:"
         debug: false
+# END dsh-fos-codecount (managed)
 ```
 
-## 内网联调排查
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 设为 `false` 可临时停用上报 |
+| `cliPath` | `"qoder-codecount"` | `qoder-codecount` 二进制绝对路径 |
+| `toolPrefix` | `"dsh:"` | 写入 `tool_name` 的前缀，便于看板区分 DSH 与 Qoder；设 `""` 可关闭 |
+| `timeoutMs` | `5000` | 单次 Hook 子进程超时毫秒数，超时自动终止并放行 |
+| `debug` | `false` | 设为 `true` 时输出调试日志到 stderr 或 Cordis logger |
+| `extraReadOnlyTools` | `[]` | 额外需要在进程内直接跳过的只读工具名列表 |
 
-1. 将插件配置中的 `debug: true` 打开，并在 `~/.qoder-codecount/config.json` 中设置 `"debug_hook_log": true`。
-2. 在 `dsh` 中执行一次文件编辑和一次 `git commit`。
-3. 检查 `~/.qoder-codecount/hook-debug.jsonl` 确认收到的 JSON 字段，并运行 `qoder-codecount doctor` 与 `qoder-codecount stats` 验证统计结果。
+---
+
+## 本地测试
+
+```bash
+# 运行 DSH 插件单元测试（Node >= 18）
+node --test tests/dsh_plugin.cjs
+
+# 或在仓库根目录运行
+make test-dsh
+
+# 运行 Go 侧 DSH 安装器单元测试
+go test -v ./internal/client/dsh/...
+```

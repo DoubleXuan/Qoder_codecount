@@ -345,7 +345,9 @@ func runDSH(args []string) error {
 		}
 		for _, p := range st.Profiles {
 			state := "inactive"
-			if p.Managed {
+			if p.Invalid {
+				state = "invalid (run 'qoder-codecount dsh install')"
+			} else if p.Managed {
 				state = "active (managed)"
 			} else if p.Active {
 				state = "active (manual)"
@@ -402,7 +404,9 @@ func runDoctor() error {
 	// 2b. Check DeepSeek Harness (dsh) profiles if present on this machine
 	if dshSt, err := dsh.Inspect(); err == nil && dshSt.HomeFound {
 		for _, p := range dshSt.Profiles {
-			if p.Active {
+			if p.Invalid {
+				fmt.Printf("[WARN] DeepSeek Harness profile patch is invalid YAML: %s (run `qoder-codecount dsh install` to repair)\n", p.PatchPath)
+			} else if p.Active {
 				fmt.Printf("[OK]   DeepSeek Harness plugin active in %s\n", p.PatchPath)
 			} else {
 				fmt.Printf("[INFO] DeepSeek Harness profile without plugin: %s (run `qoder-codecount dsh install`)\n", p.PatchPath)

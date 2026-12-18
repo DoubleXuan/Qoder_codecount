@@ -3,6 +3,7 @@
 package dsh
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,10 +13,10 @@ import (
 
 const (
 	// PluginID is the Cordis plugin entry identifier written into cordis.patch.yml.
-	PluginID = "qoder-codecount-dsh"
+	PluginID = "dsh-fos-codecount"
 
-	blockBegin = "# BEGIN qoder-codecount-dsh (managed)"
-	blockEnd   = "# END qoder-codecount-dsh (managed)"
+	blockBegin = "# BEGIN dsh-fos-codecount (managed)"
+	blockEnd   = "# END dsh-fos-codecount (managed)"
 )
 
 // InstallOptions controls installing the qoder-codecount-dsh Cordis plugin into dsh profiles.
@@ -33,12 +34,13 @@ type InstallOptions struct {
 	Debug bool
 }
 
-// ProfileStatus summarizes qoder-codecount-dsh registration for one DSH profile.
+// ProfileStatus summarizes dsh-fos-codecount registration for one DSH profile.
 type ProfileStatus struct {
 	Name      string
 	PatchPath string
 	Active    bool
 	Managed   bool
+	Invalid   bool
 }
 
 // Status summarizes DeepSeek Harness detection and plugin status on this machine.
@@ -130,6 +132,16 @@ func Install(opts InstallOptions) ([]string, error) {
 		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 			abs = resolved
 		}
+		// DSH loads plugin entries through Node ESM, which does not support
+		// directory imports (ERR_UNSUPPORTED_DIR_IMPORT). Resolve a local
+		// plugin directory to its package.json main entry file.
+		if st, err := os.Stat(abs); err == nil && st.IsDir() {
+			entry, err := resolveLocalPluginEntry(abs)
+			if err != nil {
+				return nil, err
+			}
+			abs = entry
+		}
 		pluginRef = filepath.ToSlash(abs)
 	}
 
@@ -215,11 +227,43 @@ func Inspect() (Status, error) {
 		if b, err := os.ReadFile(p); err == nil {
 			text := string(b)
 			ps.Managed = strings.Contains(text, blockBegin) && strings.Contains(text, blockEnd)
-			ps.Active = ps.Managed || hasUnmanagedEntry(text)
+			ps.Invalid = hasMixedFlowList(text)
+			ps.Active = (ps.Managed || hasUnmanagedEntry(text)) && !ps.Invalid
 		}
 		st.Profiles = append(st.Profiles, ps)
 	}
 	return st, nil
+}
+
+func resolveLocalPluginEntry(dir string) (string, error) {
+	pkgPath := filepath.Join(dir, "package.json")
+	data, err := os.ReadFile(pkgPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve dsh plugin entry: read %s: %w", pkgPath, err)
+	}
+	var pkg struct {
+		Main string `json:"main"`
+	}
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return "", fmt.Errorf("resolve dsh plugin entry: parse %s: %w", pkgPath, err)
+	}
+	main := strings.TrimSpace(pkg.Main)
+	if main == "" {
+		main = "index.js"
+	}
+	entry := filepath.FromSlash(main)
+	if !filepath.IsAbs(entry) {
+		entry = filepath.Join(dir, entry)
+	}
+	entry = filepath.Clean(entry)
+	st, err := os.Stat(entry)
+	if err != nil {
+		return "", fmt.Errorf("resolve dsh plugin entry: %s: %w", entry, err)
+	}
+	if st.IsDir() {
+		return "", fmt.Errorf("resolve dsh plugin entry: %s is a directory", entry)
+	}
+	return entry, nil
 }
 
 func looksLikeLocalPath(p string) bool {
@@ -280,6 +324,71 @@ func hasUnmanagedEntry(content string) bool {
 	return false
 }
 
+func stripEmptyFlowSequence(content string) string {
+	lines := strings.Split(content, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		comment, matched := emptyFlowSequenceComment(trimmed)
+		if !matched {
+			kept = append(kept, line)
+			continue
+		}
+		if comment != "" {
+			if idx := strings.Index(line, "["); idx >= 0 {
+				kept = append(kept, strings.TrimRight(line[:idx], " \t")+comment)
+			}
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// emptyFlowSequenceComment matches a standalone empty flow-style YAML list
+// (for example the default "[]" line) and returns any trailing comment.
+func emptyFlowSequenceComment(trimmed string) (string, bool) {
+	if !strings.HasPrefix(trimmed, "[") {
+		return "", false
+	}
+	end := strings.Index(trimmed, "]")
+	if end < 0 || strings.TrimSpace(trimmed[1:end]) != "" {
+		return "", false
+	}
+	tail := strings.TrimSpace(trimmed[end+1:])
+	if tail == "" {
+		return "", true
+	}
+	if strings.HasPrefix(tail, "#") {
+		return tail, true
+	}
+	return "", false
+}
+
+func patchYAMLWithoutComments(content string) string {
+	var parts []string
+	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		parts = append(parts, trimmed)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func hasMixedFlowList(content string) bool {
+	body := patchYAMLWithoutComments(content)
+	for _, line := range strings.Split(body, "\n") {
+		if _, ok := emptyFlowSequenceComment(line); ok && strings.Contains(body, "\n") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasOnlyCommentsOrBlank(content string) bool {
+	return patchYAMLWithoutComments(content) == ""
+}
+
 func upsertManagedBlock(patchPath, block string) error {
 	if err := os.MkdirAll(filepath.Dir(patchPath), 0o755); err != nil {
 		return err
@@ -289,12 +398,16 @@ func upsertManagedBlock(patchPath, block string) error {
 		return err
 	}
 	existing := strings.ReplaceAll(string(existingBytes), "\r\n", "\n")
+	existing = stripEmptyFlowSequence(existing)
 
 	if updated, replaced := replaceManagedBlock(existing, block); replaced {
 		return os.WriteFile(patchPath, []byte(updated), 0o644)
 	}
 	if hasUnmanagedEntry(existing) {
 		return fmt.Errorf("found an existing unmanaged %q entry; remove it or manage it manually", PluginID)
+	}
+	if body := patchYAMLWithoutComments(existing); strings.HasPrefix(body, "[") {
+		return fmt.Errorf("%s uses a flow-style YAML list; convert it to block-style before installing", patchPath)
 	}
 
 	var out strings.Builder
@@ -321,7 +434,14 @@ func removeManagedBlock(patchPath string) (bool, error) {
 		return false, nil
 	}
 	cleaned := strings.TrimRight(updated, "\n")
-	if cleaned != "" {
+	if hasOnlyCommentsOrBlank(cleaned) {
+		if cleaned == "" {
+			cleaned = "[]"
+		} else {
+			cleaned = strings.TrimRight(cleaned, "\n") + "\n[]\n"
+		}
+	}
+	if cleaned != "" && !strings.HasSuffix(cleaned, "\n") {
 		cleaned += "\n"
 	}
 	return true, os.WriteFile(patchPath, []byte(cleaned), 0o644)

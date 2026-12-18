@@ -1,5 +1,5 @@
 - insert:
-    - id: qoder-codecount-dsh
+    - id: dsh-fos-codecount
       name: '@internal/qoder-codecount-dsh'
       config:
         cliPath: /usr/local/bin/qoder-codecount

@@ -235,15 +235,15 @@ qoder-codecount flush
 `qoder-codecount dsh install` 会在每个 profile 的 `cordis.patch.yml` 末尾追加如下受管理区块（**绝不修改 `cordis.yml`**，也不会破坏文件中已有的注释与其他配置）：
 
 ```yaml
-# BEGIN qoder-codecount-dsh (managed)
+# BEGIN dsh-fos-codecount (managed)
 - insert:
-    - id: qoder-codecount-dsh
-      name: "/opt/qoder-codecount/dsh-plugin"
+    - id: dsh-fos-codecount
+      name: "/opt/qoder-codecount/dsh-plugin/index.js"
       config:
         cliPath: "/usr/local/bin/qoder-codecount"
         toolPrefix: "dsh:"
         debug: true
-# END qoder-codecount-dsh (managed)
+# END dsh-fos-codecount (managed)
 ```
 
 插件支持的全部 `config` 可选项：
@@ -263,7 +263,7 @@ qoder-codecount flush
 
 1. **执行 `dsh` 后 `hook-debug.jsonl` 为空**
    - 运行 `qoder-codecount dsh status`，确认你实际启动的 `dsh` profile 与注入的 `cordis.patch.yml` 路径一致（如果自定义了 `DSH_HOME`，执行命令前需先 `export DSH_HOME=...`）。
-   - 确认 `cordis.patch.yml` 中开启了 `debug: true`，观察 `dsh` 启动日志是否有加载 `qoder-codecount-dsh` 的报错。
+   - 确认 `cordis.patch.yml` 中开启了 `debug: true`，观察 `dsh` 启动日志是否有加载 `dsh-fos-codecount` 的报错；若 `qoder-codecount dsh status` 显示 `invalid`，直接重新运行一次 `qoder-codecount dsh install` 即可自动修复 `[]` 混合 YAML 问题。
    - 检查 `dsh-plugin` 目录及 `/usr/local/bin/qoder-codecount` 权限（若开启了 SELinux enforcing 且放在非标准目录，可检查 `ls -Z` 或临时移至 `/usr/local/bin` 与 `$HOME/.qoder-codecount/dsh-plugin`）。
 
 2. **`hook-debug.jsonl` 有记录，但 `post-tool` 显示 `+0 lines` 或 `stats` 全计为人工**
