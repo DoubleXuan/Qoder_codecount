@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"qoder-codecount/internal/client/config"
+	"qoder-codecount/internal/client/dsh"
 	"qoder-codecount/internal/client/hook"
 	"qoder-codecount/internal/client/installer"
 	"qoder-codecount/internal/client/store"
@@ -46,6 +47,8 @@ func main() {
 		err = runInstall(args)
 	case "uninstall":
 		err = installer.Uninstall()
+	case "dsh":
+		err = runDSH(args)
 	case "version", "-v", "--version":
 		fmt.Printf("qoder-codecount %s\n", config.ClientVersion)
 		return
@@ -262,18 +265,97 @@ func runInstall(args []string) error {
 	token := fs.String("token", "", "Optional API Bearer token")
 	empID := fs.String("employee-id", "", "Optional employee ID")
 	vsix := fs.String("vsix", "", "Optional path to Qoder CN IDE .vsix extension")
+	dshPlugin := fs.String("dsh-plugin", "", "Optional path or package name for DeepSeek Harness (dsh) plugin")
+	dshProfile := fs.String("dsh-profile", "", "Optional DeepSeek Harness profile name (default: all existing profiles)")
 	skipGit := fs.Bool("skip-git", false, "Skip configuring global git core.hooksPath")
 	skipQoder := fs.Bool("skip-qoder", false, "Skip configuring Qoder CN settings.json hooks")
+	skipDSH := fs.Bool("skip-dsh", false, "Skip configuring DeepSeek Harness (dsh) plugin")
 	_ = fs.Parse(args)
 
 	return installer.Install(installer.InstallOptions{
-		ServerURL:  *serverURL,
-		APIToken:   *token,
-		EmployeeID: *empID,
-		VSIXPath:   *vsix,
-		SkipGit:    *skipGit,
-		SkipQoder:  *skipQoder,
+		ServerURL:     *serverURL,
+		APIToken:      *token,
+		EmployeeID:    *empID,
+		VSIXPath:      *vsix,
+		DSHPluginPath: *dshPlugin,
+		DSHProfile:    *dshProfile,
+		SkipGit:       *skipGit,
+		SkipQoder:     *skipQoder,
+		SkipDSH:       *skipDSH,
 	})
+}
+
+func runDSH(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: qoder-codecount dsh <install|uninstall|status> [flags]")
+	}
+	switch args[0] {
+	case "install":
+		fs := flag.NewFlagSet("dsh install", flag.ExitOnError)
+		pluginPath := fs.String("plugin", "", "Path to dsh-plugin directory or npm package name")
+		profile := fs.String("profile", "", "Optional DSH profile name under $DSH_HOME/profiles (default: all existing)")
+		toolPrefix := fs.String("tool-prefix", "dsh:", "Prefix added to DSH tool names")
+		debug := fs.Bool("debug", false, "Enable DSH plugin debug logging")
+		_ = fs.Parse(args[1:])
+
+		exePath, _ := os.Executable()
+		if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+			exePath = resolved
+		}
+		p := strings.TrimSpace(*pluginPath)
+		if p == "" {
+			p = dsh.DiscoverPluginPath(exePath)
+		}
+		updated, err := dsh.Install(dsh.InstallOptions{
+			PluginPath: p,
+			CLIPath:    exePath,
+			Profile:    *profile,
+			ToolPrefix: *toolPrefix,
+			Debug:      *debug,
+		})
+		if err != nil {
+			return err
+		}
+		for _, patchPath := range updated {
+			fmt.Printf("[OK] Configured DeepSeek Harness plugin in %s\n", patchPath)
+		}
+		return nil
+	case "uninstall":
+		removed, err := dsh.Uninstall()
+		if err != nil {
+			return err
+		}
+		if len(removed) == 0 {
+			fmt.Println("[INFO] No managed DeepSeek Harness plugin entries found.")
+			return nil
+		}
+		for _, patchPath := range removed {
+			fmt.Printf("[OK] Removed DeepSeek Harness plugin from %s\n", patchPath)
+		}
+		return nil
+	case "status":
+		st, err := dsh.Inspect()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("DSH Home: %s (exists=%v)\n", st.HomeDir, st.HomeFound)
+		if len(st.Profiles) == 0 {
+			fmt.Println("  No profiles found under profiles/")
+			return nil
+		}
+		for _, p := range st.Profiles {
+			state := "inactive"
+			if p.Managed {
+				state = "active (managed)"
+			} else if p.Active {
+				state = "active (manual)"
+			}
+			fmt.Printf("  profile=%-16s %-16s %s\n", p.Name, state, p.PatchPath)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown dsh subcommand %q (expected install, uninstall, or status)", args[0])
+	}
 }
 
 func runDoctor() error {
@@ -314,6 +396,17 @@ func runDoctor() error {
 		}
 		if !extFound {
 			fmt.Printf("[INFO] IDE .vsix extension not detected in ~/.qoder/extensions or ~/.qoder-server/extensions\n")
+		}
+	}
+
+	// 2b. Check DeepSeek Harness (dsh) profiles if present on this machine
+	if dshSt, err := dsh.Inspect(); err == nil && dshSt.HomeFound {
+		for _, p := range dshSt.Profiles {
+			if p.Active {
+				fmt.Printf("[OK]   DeepSeek Harness plugin active in %s\n", p.PatchPath)
+			} else {
+				fmt.Printf("[INFO] DeepSeek Harness profile without plugin: %s (run `qoder-codecount dsh install`)\n", p.PatchPath)
+			}
 		}
 	}
 
@@ -369,8 +462,9 @@ func printUsage() {
 	fmt.Println(`qoder-codecount - AI Code Attribution Client for Qoder CN & Qoder CN CLI
 
 Usage:
-  qoder-codecount install --server <URL> [--token <TOKEN>] [--employee-id <ID>] [--vsix <PATH>]
+  qoder-codecount install --server <URL> [--token <TOKEN>] [--employee-id <ID>] [--vsix <PATH>] [--dsh-plugin <PATH>]
   qoder-codecount uninstall
+  qoder-codecount dsh <install|uninstall|status>
   qoder-codecount doctor
   qoder-codecount status
   qoder-codecount stats [--limit 15]

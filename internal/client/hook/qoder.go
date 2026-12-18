@@ -446,6 +446,7 @@ func isBinaryContent(b []byte) bool {
 
 func isReadOnlyTool(toolName string) bool {
 	t := strings.ToLower(strings.TrimSpace(toolName))
+	t = strings.TrimPrefix(t, "dsh:")
 	switch t {
 	case "read", "read_file", "readfile", "view_file", "view_file_outline", "view_code_item",
 		"grep", "grep_search", "ripgrep", "glob", "find", "find_by_name", "find_files",

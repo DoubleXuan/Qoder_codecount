@@ -1,0 +1,37 @@
+{
+  "name": "@internal/qoder-codecount-dsh",
+  "version": "0.3.11",
+  "description": "Zero-dependency native Cordis plugin for DeepSeek Harness (dsh) that reports Agent file edits and shell tool activity to qoder-codecount.",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib",
+    "README.md",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "test": "node --test ../tests/dsh_plugin.cjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "cordis",
+    "codecount",
+    "ai-attribution"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "private": true,
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dshFactory": {
+    "testOnly": true
+  }
+}

@@ -12,16 +12,20 @@ import (
 	"strings"
 
 	"qoder-codecount/internal/client/config"
+	"qoder-codecount/internal/client/dsh"
 )
 
 // InstallOptions controls the zero-touch client installation.
 type InstallOptions struct {
-	ServerURL  string
-	APIToken   string
-	EmployeeID string
-	VSIXPath   string
-	SkipGit    bool
-	SkipQoder  bool
+	ServerURL     string
+	APIToken      string
+	EmployeeID    string
+	VSIXPath      string
+	DSHPluginPath string
+	DSHProfile    string
+	SkipGit       bool
+	SkipQoder     bool
+	SkipDSH       bool
 }
 
 // Install configures Qoder CN / Qoder CN CLI hooks, global chained Git hooks, and optional IDE .vsix extension.
@@ -110,6 +114,37 @@ func Install(opts InstallOptions) error {
 		}
 	}
 
+	// 5. Optional DeepSeek Harness (dsh) plugin registration (opt-in / auto-detected only when dsh profiles exist)
+	if !opts.SkipDSH {
+		dshPlugin := strings.TrimSpace(opts.DSHPluginPath)
+		explicit := dshPlugin != "" || strings.TrimSpace(opts.DSHProfile) != ""
+		if dshPlugin == "" {
+			dshPlugin = dsh.DiscoverPluginPath(exePath)
+		}
+		if dshPlugin != "" {
+			st, _ := dsh.Inspect()
+			if explicit || len(st.Profiles) > 0 {
+				updated, err := dsh.Install(dsh.InstallOptions{
+					PluginPath: dshPlugin,
+					CLIPath:    exePosix,
+					Profile:    opts.DSHProfile,
+				})
+				if err != nil {
+					if explicit {
+						return fmt.Errorf("configure DeepSeek Harness: %w", err)
+					}
+					fmt.Printf("[WARN] Could not auto-configure DeepSeek Harness (%v).\n", err)
+				} else {
+					for _, p := range updated {
+						fmt.Printf("[OK] Configured DeepSeek Harness plugin in %s\n", p)
+					}
+				}
+			}
+		} else if explicit {
+			return fmt.Errorf("configure DeepSeek Harness: dsh-plugin directory not found (pass --dsh-plugin <PATH>)")
+		}
+	}
+
 	return nil
 }
 
@@ -134,6 +169,12 @@ func Uninstall() error {
 	}
 	if removed {
 		fmt.Printf("[OK] Removed managed global Git core.hooksPath\n")
+	}
+
+	if dshRemoved, err := dsh.Uninstall(); err == nil {
+		for _, p := range dshRemoved {
+			fmt.Printf("[OK] Removed DeepSeek Harness plugin from %s\n", p)
+		}
 	}
 	return nil
 }

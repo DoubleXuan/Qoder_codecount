@@ -1,4 +1,4 @@
-.PHONY: all test build-local build-release build-ide package-vsix release clean
+.PHONY: all test test-dsh build-local build-release build-ide package-vsix release clean
 
 DIST_DIR := dist
 LDFLAGS := -s -w
@@ -27,6 +27,9 @@ build-release:
 
 build-ide:
 	cd ide-extension && npm install && npm run compile
+
+test-dsh:
+	node --test tests/dsh_plugin.cjs
 
 package-vsix: build-ide
 	@mkdir -p $(DIST_DIR)
